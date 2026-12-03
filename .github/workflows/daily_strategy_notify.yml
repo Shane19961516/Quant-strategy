@@ -22,9 +22,10 @@ on:
     - cron: "30 15 * * 1-6"
   workflow_dispatch:
 
+# 避免旧 concurrency 组里卡死的 queued run 拖死后续任务
 concurrency:
-  group: daily-strategy-wechat-notify
-  cancel-in-progress: false
+  group: daily-strategy-wechat-notify-v2
+  cancel-in-progress: true
 
 permissions:
   contents: read
