@@ -98,25 +98,31 @@ jobs:
                   return False
               return marker in proc.stdout
 
-          raw = subprocess.check_output(
-              [
-                  "gh",
-                  "run",
-                  "list",
-                  "-R",
-                  repo,
-                  "--workflow",
-                  "Daily Strategy WeChat Notify",
-                  "--branch",
-                  "master",
-                  "--limit",
-                  "80",
-                  "--json",
-                  "databaseId,conclusion,createdAt,updatedAt,event",
-              ],
-              text=True,
-          )
-          runs = json.loads(raw)
+          # 用 workflow 文件路径，避免 name 查找失败；列表失败时宁可推送也不阻塞
+          runs = []
+          try:
+              raw = subprocess.check_output(
+                  [
+                      "gh",
+                      "run",
+                      "list",
+                      "-R",
+                      repo,
+                      "--workflow",
+                      "daily_strategy_notify.yml",
+                      "--branch",
+                      "master",
+                      "--limit",
+                      "80",
+                      "--json",
+                      "databaseId,conclusion,createdAt,updatedAt,event",
+                  ],
+                  text=True,
+              )
+              runs = json.loads(raw)
+          except Exception as e:  # noqa: BLE001
+              print(f"[gate] warning: cannot list prior runs ({e}); proceed to send")
+
           prior = 0
           for r in runs:
               rid = int(r["databaseId"])

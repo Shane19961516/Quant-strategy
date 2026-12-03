@@ -127,16 +127,31 @@ def _fix_splits(df: pd.DataFrame, thr: float = 0.28) -> pd.DataFrame:
 
 
 def download_us_etf(code: str, retries: int = 5) -> pd.DataFrame:
-    """美股 ETF（如 VIG）：akshare stock_us_daily 前复权。"""
+    """美股 ETF（如 VIG）：优先 stock_us_hist_sina 前复权（akshare≥1.20.46 已更名）。"""
     symbol = UNIVERSE[code].get("ak_symbol", code)
     last_err = None
+    fetchers = []
+    if hasattr(ak, "stock_us_hist_sina"):
+        fetchers.append(
+            ("stock_us_hist_sina", lambda: ak.stock_us_hist_sina(symbol=symbol, adjust="qfq"))
+        )
+    if hasattr(ak, "stock_us_daily"):
+        fetchers.append(
+            ("stock_us_daily", lambda: ak.stock_us_daily(symbol=symbol, adjust="qfq"))
+        )
+    if not fetchers:
+        raise RuntimeError(
+            f"下载美股失败 {code}/{symbol}: 当前 akshare 无 stock_us_hist_sina/stock_us_daily"
+        )
     for i in range(retries):
-        try:
-            df = ak.stock_us_daily(symbol=symbol, adjust="qfq")
-            return _normalize_ohlcv(df)
-        except Exception as e:  # noqa: BLE001
-            last_err = e
-            time.sleep(1.0 + i)
+        for name, fn in fetchers:
+            try:
+                df = fn()
+                return _normalize_ohlcv(df)
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+                print(f"[data] {code} via {name} failed: {e}")
+        time.sleep(1.0 + i)
     raise RuntimeError(f"下载美股失败 {code}/{symbol}: {last_err}")
 
 
@@ -182,12 +197,19 @@ def load_universe(force: bool = False) -> Dict[str, pd.DataFrame]:
             df = pd.read_csv(cache, parse_dates=["date"])
         else:
             print(f"[data] downloading {code} ...")
-            if UNIVERSE[code].get("market") == "us":
-                df = download_us_etf(code)
-            else:
-                df = download_one(code)
-            df = _backfill_with_index(code, df)
-            df.to_csv(cache, index=False)
+            try:
+                if UNIVERSE[code].get("market") == "us":
+                    df = download_us_etf(code)
+                else:
+                    df = download_one(code)
+                df = _backfill_with_index(code, df)
+                df.to_csv(cache, index=False)
+            except Exception as e:  # noqa: BLE001
+                if cache.exists():
+                    print(f"[data] warning: {code} 下载失败，沿用本地缓存: {e}")
+                    df = pd.read_csv(cache, parse_dates=["date"])
+                else:
+                    raise
         out[code] = df.sort_values("date").reset_index(drop=True)
     return out
 
